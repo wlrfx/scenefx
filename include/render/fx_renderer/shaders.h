@@ -108,6 +108,8 @@ struct tex_shader {
 	struct {
 		GLint size;
 		GLint position;
+		GLint saturation;
+		GLint saturation_dir;
 		struct shader_corner_radii radius;
 
 		GLint clip_size;

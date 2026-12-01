@@ -359,8 +359,13 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass *pass,
 
 	struct tex_shader *shader = NULL;
 
+	struct fx_saturation saturation = fx_options->saturation;
+	bool saturate = saturation.enabled &&
+		(saturation.from != 1.0f || saturation.to != 1.0f);
+
 	bool use_effects = !fx_corner_fradii_is_empty(&fx_options->corners)
-		|| clipped_fregion_is_valid(&fx_options->clipped_region);
+		|| clipped_fregion_is_valid(&fx_options->clipped_region)
+		|| saturate;
 	switch (texture->target) {
 	case GL_TEXTURE_2D:
 		if (texture->has_alpha) {
@@ -488,6 +493,14 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass *pass,
 		glUniform2f(shader->effects.size, clip_box->width, clip_box->height);
 		glUniform2f(shader->effects.position, clip_box->x, clip_box->y);
 		uniform_corner_radii_set(&shader->effects.radius, &corners);
+
+		glUniform2f(shader->effects.saturation,
+			saturate ? saturation.from : 1.0f,
+			saturate ? saturation.to : 1.0f);
+		// Degrees to radians. M_PI is not exposed under this build's
+		// -std=c23, and nothing else here needs math.h.
+		float angle = saturation.degrees * 0.017453292519943295f;
+		glUniform2f(shader->effects.saturation_dir, cosf(angle), -sinf(angle));
 
 		glUniform2f(shader->effects.clip_size, clipped_region_box.width, clipped_region_box.height);
 		glUniform2f(shader->effects.clip_position, clipped_region_box.x, clipped_region_box.y);

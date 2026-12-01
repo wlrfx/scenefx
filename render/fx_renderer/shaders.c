@@ -258,6 +258,8 @@ bool link_tex_program(struct tex_shader *shader, enum fx_tex_shader_source sourc
 	}
 	shader->effects.size = glGetUniformLocation(prog, "size");
 	shader->effects.position = glGetUniformLocation(prog, "position");
+	shader->effects.saturation = glGetUniformLocation(prog, "saturation");
+	shader->effects.saturation_dir = glGetUniformLocation(prog, "saturation_dir");
 	shader->effects.radius.top_left = glGetUniformLocation(prog, "radius_top_left");
 	shader->effects.radius.top_right = glGetUniformLocation(prog, "radius_top_right");
 	shader->effects.radius.bottom_left = glGetUniformLocation(prog, "radius_bottom_left");

@@ -259,6 +259,11 @@ struct wlr_scene_buffer {
 	struct wlr_scene_output *primary_output;
 
 	float opacity;
+	/* Saturation at each end of a gradient across the buffer, and the
+	 * gradient's angle in degrees. 0 is grey, 1 is the buffer as it is,
+	 * above 1 oversaturates. Equal ends are a flat value. */
+	float saturation[2];
+	float saturation_degrees;
 	enum wlr_scale_filter_mode filter_mode;
 	struct wlr_fbox src_box;
 	int dst_width, dst_height;
@@ -846,6 +851,21 @@ void wlr_scene_buffer_set_transform(struct wlr_scene_buffer *scene_buffer,
 */
 void wlr_scene_buffer_set_opacity(struct wlr_scene_buffer *scene_buffer,
 	float opacity);
+
+/**
+* Sets the saturation of this buffer: 0 is grey, 1 is the buffer as it is,
+* and above 1 oversaturates.
+*/
+void wlr_scene_buffer_set_saturation(struct wlr_scene_buffer *scene_buffer,
+	float saturation);
+
+/**
+* Sets a saturation gradient across this buffer, turned by `degrees` the same
+* way a colour gradient is. Equal ends are the same as
+* wlr_scene_buffer_set_saturation.
+*/
+void wlr_scene_buffer_set_saturation_gradient(struct wlr_scene_buffer *scene_buffer,
+	float from, float to, float degrees);
 
 /**
 * Sets the filter mode to use when scaling the buffer

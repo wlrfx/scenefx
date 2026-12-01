@@ -29,6 +29,16 @@ struct fx_gles_render_pass {
 	struct fx_offscreen_buffers *fx_offscreen_buffers;
 };
 
+/* Saturation at each end of a gradient across a texture, and the gradient's
+ * angle in degrees. 0 is grey, 1 is the texture as it is, above 1
+ * oversaturates; equal ends are a flat value. `enabled` is what distinguishes
+ * "draw it grey" from a zeroed struct that has no opinion. */
+struct fx_saturation {
+	bool enabled;
+	float from, to;
+	float degrees;
+};
+
 struct fx_render_texture_options {
 	struct wlr_render_texture_options base;
 	const struct wlr_box *clip_box; // Used to clip csd. Ignored if NULL
@@ -39,6 +49,9 @@ struct fx_render_texture_options {
 	/* Pixels whose alpha is at or below this value are discarded when
 	 * discard_transparent is set, and are ignored otherwise. */
 	float ignore_alpha_threshold;
+
+	/* Leave zeroed to draw the texture's own colour. */
+	struct fx_saturation saturation;
 };
 
 struct fx_render_rect_options {

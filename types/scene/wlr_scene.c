@@ -422,7 +422,8 @@ static void scene_node_opaque_region(struct wlr_scene_node *node, int x, int y,
 			return;
 		}
 
-		if (scene_buffer->opacity != 1) {
+		if (scene_buffer->opacity != 1 || scene_buffer->saturation[0] != 1 ||
+				scene_buffer->saturation[1] != 1) {
 			return;
 		}
 
@@ -1454,6 +1455,8 @@ struct wlr_scene_buffer *wlr_scene_buffer_create(struct wlr_scene_tree *parent,
 	wl_list_init(&scene_buffer->buffer_release.link);
 	wl_list_init(&scene_buffer->renderer_destroy.link);
 	scene_buffer->opacity = 1;
+	scene_buffer->saturation[0] = 1;
+	scene_buffer->saturation[1] = 1;
 
 	scene_buffer->corners = corner_radii_none();
 
@@ -1704,6 +1707,27 @@ void wlr_scene_buffer_set_opacity(struct wlr_scene_buffer *scene_buffer,
 
 	assert(opacity >= 0 && opacity <= 1);
 	scene_buffer->opacity = opacity;
+	scene_node_update(&scene_buffer->node, NULL);
+}
+
+void wlr_scene_buffer_set_saturation(struct wlr_scene_buffer *scene_buffer,
+		float saturation) {
+	wlr_scene_buffer_set_saturation_gradient(scene_buffer, saturation,
+		saturation, scene_buffer->saturation_degrees);
+}
+
+void wlr_scene_buffer_set_saturation_gradient(struct wlr_scene_buffer *scene_buffer,
+		float from, float to, float degrees) {
+	if (scene_buffer->saturation[0] == from &&
+			scene_buffer->saturation[1] == to &&
+			scene_buffer->saturation_degrees == degrees) {
+		return;
+	}
+
+	assert(from >= 0 && to >= 0);
+	scene_buffer->saturation[0] = from;
+	scene_buffer->saturation[1] = to;
+	scene_buffer->saturation_degrees = degrees;
 	scene_node_update(&scene_buffer->node, NULL);
 }
 
@@ -2226,6 +2250,12 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			.clip_box = &dst_box,
 			.corners = fx_corner_radii_scale(buffer_corners, data->scale),
 			.clipped_region = {0},
+			.saturation = {
+				.enabled = true,
+				.from = scene_buffer->saturation[0],
+				.to = scene_buffer->saturation[1],
+				.degrees = scene_buffer->saturation_degrees,
+			},
 		};
 
 		// TODO: Use the base wlr_render_pass_add_texture as a fast-path in the future
@@ -2710,6 +2740,8 @@ static bool scene_buffer_is_black_opaque(struct wlr_scene_buffer *scene_buffer) 
 		scene_buffer->single_pixel_buffer_color[2] == 0 &&
 		scene_buffer->single_pixel_buffer_color[3] == UINT32_MAX &&
 		scene_buffer->opacity == 1.0 &&
+		scene_buffer->saturation[0] == 1.0 &&
+		scene_buffer->saturation[1] == 1.0 &&
 		fx_corner_radii_is_empty(&scene_buffer->corners);
 }
 

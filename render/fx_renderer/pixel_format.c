@@ -63,11 +63,13 @@ static const struct fx_pixel_format formats[] = {
 	},
 	{
 		.drm_format = DRM_FORMAT_XBGR2101010,
+		.gl_internalformat = GL_RGB10_A2_EXT, // GLES 3 has no unsized one
 		.gl_format = GL_RGBA,
 		.gl_type = GL_UNSIGNED_INT_2_10_10_10_REV_EXT,
 	},
 	{
 		.drm_format = DRM_FORMAT_ABGR2101010,
+		.gl_internalformat = GL_RGB10_A2_EXT, // GLES 3 has no unsized one
 		.gl_format = GL_RGBA,
 		.gl_type = GL_UNSIGNED_INT_2_10_10_10_REV_EXT,
 	},

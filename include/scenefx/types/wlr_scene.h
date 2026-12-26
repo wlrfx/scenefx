@@ -895,6 +895,14 @@ struct wlr_scene_output *wlr_scene_output_create(struct wlr_scene *scene,
  */
 void wlr_scene_output_destroy(struct wlr_scene_output *scene_output);
 /**
+ * Why the last state built for the output was scanned out directly or not:
+ * "active", "disabled", "no_candidate", "composited" (more than one node is
+ * visible), "modeset", "render_locked" (a capture or a software cursor),
+ * "damage_highlight", "transform", "color" or "rejected" (by the backend).
+ */
+const char *wlr_scene_output_get_scanout_reason(struct wlr_scene_output *scene_output);
+
+/**
  * Set the output's position in the scene-graph.
  */
 void wlr_scene_output_set_position(struct wlr_scene_output *scene_output,

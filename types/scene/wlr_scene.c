@@ -2611,6 +2611,54 @@ static void highlight_region_destroy(struct highlight_region *damage) {
 	free(damage);
 }
 
+// Why the last built state was or was not scanned out. It is an addon of the
+// output, so that struct wlr_scene_output keeps its layout.
+struct scene_output_scanout_reason {
+	struct wlr_addon addon;
+	const char *reason;
+};
+
+static void scene_output_scanout_reason_destroy(struct wlr_addon *addon) {
+	struct scene_output_scanout_reason *entry = wl_container_of(addon, entry, addon);
+	wlr_addon_finish(&entry->addon);
+	free(entry);
+}
+
+static const struct wlr_addon_interface scene_output_scanout_reason_impl = {
+	.name = "scene_output_scanout_reason",
+	.destroy = scene_output_scanout_reason_destroy,
+};
+
+static struct scene_output_scanout_reason *scene_output_scanout_reason_try_get(
+		struct wlr_scene_output *scene_output) {
+	struct wlr_addon *addon = wlr_addon_find(&scene_output->output->addons,
+		scene_output, &scene_output_scanout_reason_impl);
+	if (addon == NULL) {
+		return NULL;
+	}
+	struct scene_output_scanout_reason *entry = wl_container_of(addon, entry, addon);
+	return entry;
+}
+
+static void scene_output_set_scanout_reason(struct wlr_scene_output *scene_output,
+		const char *reason) {
+	struct scene_output_scanout_reason *entry = scene_output_scanout_reason_try_get(scene_output);
+	if (entry == NULL) {
+		entry = calloc(1, sizeof(*entry));
+		if (entry == NULL) {
+			return;
+		}
+		wlr_addon_init(&entry->addon, &scene_output->output->addons,
+			scene_output, &scene_output_scanout_reason_impl);
+	}
+	entry->reason = reason;
+}
+
+const char *wlr_scene_output_get_scanout_reason(struct wlr_scene_output *scene_output) {
+	struct scene_output_scanout_reason *entry = scene_output_scanout_reason_try_get(scene_output);
+	return entry != NULL ? entry->reason : "no_candidate";
+}
+
 void wlr_scene_output_destroy(struct wlr_scene_output *scene_output) {
 	if (scene_output == NULL) {
 		return;
@@ -2626,6 +2674,12 @@ void wlr_scene_output_destroy(struct wlr_scene_output *scene_output) {
 	struct highlight_region *damage, *tmp_damage;
 	wl_list_for_each_safe(damage, tmp_damage, &scene_output->damage_highlight_regions, link) {
 		highlight_region_destroy(damage);
+	}
+
+	struct scene_output_scanout_reason *scanout_reason =
+		scene_output_scanout_reason_try_get(scene_output);
+	if (scanout_reason != NULL) {
+		scene_output_scanout_reason_destroy(&scanout_reason->addon);
 	}
 
 	wlr_addon_finish(&scene_output->addon);
@@ -2854,15 +2908,17 @@ enum scene_direct_scanout_result {
 
 static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 		struct render_list_entry *entry, struct wlr_output_state *state,
-		const struct render_data *data) {
+		const struct render_data *data, const char **reason) {
 	struct wlr_scene_output *scene_output = data->output;
 	struct wlr_scene_node *node = entry->node;
 
 	if (!scene_output->scene->direct_scanout) {
+		*reason = "disabled";
 		return SCANOUT_INELIGIBLE;
 	}
 
 	if (node->type != WLR_SCENE_NODE_BUFFER) {
+		*reason = "no_candidate";
 		return SCANOUT_INELIGIBLE;
 	}
 
@@ -2870,15 +2926,18 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 			WLR_OUTPUT_STATE_ENABLED |
 			WLR_OUTPUT_STATE_RENDER_FORMAT)) {
 		// Legacy DRM will explode if we try to modeset with a direct scanout buffer
+		*reason = "modeset";
 		return SCANOUT_INELIGIBLE;
 	}
 
 	if (!wlr_output_is_direct_scanout_allowed(scene_output->output)) {
+		*reason = "render_locked";
 		return SCANOUT_INELIGIBLE;
 	}
 
 	struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
 	if (buffer->buffer == NULL) {
+		*reason = "no_candidate";
 		return SCANOUT_INELIGIBLE;
 	}
 
@@ -2892,11 +2951,13 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 	};
 
 	if (buffer->transform != data->transform) {
+		*reason = "transform";
 		return SCANOUT_INELIGIBLE;
 	}
 
 	const struct wlr_output_image_description *img_desc = output_pending_image_description(scene_output->output, state);
 	if (!color_management_is_scanout_allowed(img_desc, buffer)) {
+		*reason = "color";
 		return SCANOUT_INELIGIBLE;
 	}
 
@@ -2906,6 +2967,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 			buffer->color_range == WLR_COLOR_RANGE_FULL;
 
 	if (!(is_color_repr_none || is_color_repr_identity_full)) {
+		*reason = "color";
 		return SCANOUT_INELIGIBLE;
 	}
 
@@ -2925,6 +2987,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 	struct wlr_output_state pending;
 	wlr_output_state_init(&pending);
 	if (!wlr_output_state_copy(&pending, state)) {
+		*reason = "rejected";
 		return SCANOUT_CANDIDATE;
 	}
 
@@ -2958,6 +3021,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 
 	if (!wlr_output_test_state(scene_output->output, &pending)) {
 		wlr_output_state_finish(&pending);
+		*reason = "rejected";
 		return SCANOUT_CANDIDATE;
 	}
 
@@ -2971,6 +3035,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 		.release_point = data->output->out_point,
 	};
 	wl_signal_emit_mutable(&buffer->events.output_sample, &sample_event);
+	*reason = "active";
 	return SCANOUT_SUCCESS;
 }
 
@@ -3316,10 +3381,15 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 	// - There are no color transforms that need to be applied
 	// - Damage highlight debugging is not enabled
 	enum scene_direct_scanout_result scanout_result = SCANOUT_INELIGIBLE;
+	const char *scanout_reason = list_len == 0 ? "no_candidate" :
+		list_len > 1 ? "composited" :
+		debug_damage == WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT ? "damage_highlight" : "color";
 	if (options->color_transform == NULL && !render_gamma_lut && list_len == 1
 			&& debug_damage != WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT) {
-		scanout_result = scene_entry_try_direct_scanout(&list_data[0], state, &render_data);
+		scanout_result = scene_entry_try_direct_scanout(&list_data[0], state, &render_data,
+			&scanout_reason);
 	}
+	scene_output_set_scanout_reason(scene_output, scanout_reason);
 
 	if (scanout_result == SCANOUT_INELIGIBLE) {
 		if (scene_output->dmabuf_feedback_debounce > 0) {

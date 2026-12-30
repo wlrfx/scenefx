@@ -2065,6 +2065,18 @@ static float get_luminance_multiplier(const struct wlr_color_luminances *src_lum
 	return (dst_lum->reference / src_lum->reference) * (src_lum->max / dst_lum->max);
 }
 
+// At a fractional scale rounding can make a buffer's box one pixel wider or
+// narrower than a buffer drawn for that size, depending on where it stands.
+// Stretching it to fit blurs all of it, so sample as many pixels as the box
+// has: one is left out, or the edge is repeated.
+static void sample_whole_pixels(double *src, double *src_length, int length, int offset, float scale) {
+	int box = scale_length(length, offset, scale);
+	if (box != *src_length && fabs(*src_length - length * scale) < 1) {
+		*src = round(*src);
+		*src_length = box;
+	}
+}
+
 static void scene_entry_render(struct render_list_entry *entry, const struct render_data *data) {
 	struct wlr_scene_node *node = entry->node;
 	struct fx_gles_render_pass *fx_pass = fx_get_render_pass(data->render_pass);
@@ -2203,10 +2215,24 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			WLR_COLOR_TRANSFER_FUNCTION_SRGB, &srgb_lum);
 		float luminance_multiplier = get_luminance_multiplier(&src_lum, &srgb_lum);
 
+		struct wlr_fbox src_box = scene_buffer->src_box;
+		if (floorf(data->scale) != data->scale) {
+			int width, height;
+			scene_node_get_size(node, &width, &height);
+			if (wlr_fbox_empty(&src_box)) {
+				src_box = (struct wlr_fbox){ .width = texture->width, .height = texture->height };
+			}
+			bool turned = scene_buffer->transform & WL_OUTPUT_TRANSFORM_90;
+			sample_whole_pixels(turned ? &src_box.y : &src_box.x,
+				turned ? &src_box.height : &src_box.width, width, x, data->scale);
+			sample_whole_pixels(turned ? &src_box.x : &src_box.y,
+				turned ? &src_box.width : &src_box.height, height, y, data->scale);
+		}
+
 		struct fx_render_texture_options tex_options = {
 			.base = (struct wlr_render_texture_options){
 				.texture = texture,
-				.src_box = scene_buffer->src_box,
+				.src_box = src_box,
 				.dst_box = dst_box,
 				.transform = transform,
 				.clip = &render_region, // Render with the smaller region, clipping CSD

@@ -289,7 +289,10 @@ bool link_box_shadow_program(struct box_shadow_shader *shader) {
 	shader->position = glGetUniformLocation(prog, "position");
 	shader->size = glGetUniformLocation(prog, "size");
 	shader->blur_sigma = glGetUniformLocation(prog, "blur_sigma");
-	shader->corner_radius = glGetUniformLocation(prog, "corner_radius");
+	shader->radius.top_left = glGetUniformLocation(prog, "radius_top_left");
+	shader->radius.top_right = glGetUniformLocation(prog, "radius_top_right");
+	shader->radius.bottom_left = glGetUniformLocation(prog, "radius_bottom_left");
+	shader->radius.bottom_right = glGetUniformLocation(prog, "radius_bottom_right");
 	shader->clip_position = glGetUniformLocation(prog, "clip_position");
 	shader->clip_size = glGetUniformLocation(prog, "clip_size");
 	shader->clip_radius.top_left = glGetUniformLocation(prog, "clip_radius_top_left");

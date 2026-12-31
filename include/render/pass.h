@@ -7,6 +7,9 @@
 #include <wlr/util/box.h>
 #include <wlr/render/interface.h>
 
+void fx_render_pass_add_shadow_corners(struct fx_gles_render_pass *pass,
+		const struct fx_render_box_shadow_options *options, struct fx_corner_fradii corners);
+
 struct fx_render_texture_options fx_render_texture_options_default(
 		const struct wlr_render_texture_options *base);
 

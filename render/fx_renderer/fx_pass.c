@@ -755,6 +755,12 @@ void fx_render_pass_add_rounded_rect(struct fx_gles_render_pass *pass,
 
 void fx_render_pass_add_box_shadow(struct fx_gles_render_pass *pass,
 		const struct fx_render_box_shadow_options *options) {
+	fx_render_pass_add_shadow_corners(pass, options,
+		fx_corner_radii_scale(corner_radii_all(options->corner_radius), 1.0f));
+}
+
+void fx_render_pass_add_shadow_corners(struct fx_gles_render_pass *pass,
+		const struct fx_render_box_shadow_options *options, struct fx_corner_fradii corners) {
 	struct fx_renderer *renderer = pass->buffer->renderer;
 
 	struct wlr_box box = options->box;
@@ -767,12 +773,7 @@ void fx_render_pass_add_box_shadow(struct fx_gles_render_pass *pass,
 				.color = options->color,
 				.clip = options->clip,
 			},
-			.corners = {
-				.top_left = options->corner_radius,
-				.top_right = options->corner_radius,
-				.bottom_right = options->corner_radius,
-				.bottom_left = options->corner_radius,
-			},
+			.corners = corners,
 			.clipped_region = options->clipped_region,
 		});
 		return;
@@ -817,7 +818,7 @@ void fx_render_pass_add_box_shadow(struct fx_gles_render_pass *pass,
 	glUniform1f(renderer->shaders.box_shadow.blur_sigma, options->blur_sigma);
 	glUniform2f(renderer->shaders.box_shadow.size, box.width, box.height);
 	glUniform2f(renderer->shaders.box_shadow.position, box.x, box.y);
-	glUniform1f(renderer->shaders.box_shadow.corner_radius, options->corner_radius);
+	uniform_corner_radii_set(&renderer->shaders.box_shadow.radius, &corners);
 
 	uniform_corner_radii_set(&renderer->shaders.box_shadow.clip_radius, &clipped_region_corners);
 

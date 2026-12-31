@@ -1117,6 +1117,11 @@ static struct fx_framebuffer *get_main_buffer_blur(struct fx_gles_render_pass *p
 
 void fx_render_pass_add_blur(struct fx_gles_render_pass *pass,
 		struct fx_render_blur_pass_options *fx_options) {
+	fx_render_pass_add_blur_with_effects(pass, fx_options, false);
+}
+
+void fx_render_pass_add_blur_with_effects(struct fx_gles_render_pass *pass,
+		struct fx_render_blur_pass_options *fx_options, bool own_effects) {
 	if (pass->fx_offscreen_buffers == NULL) {
 		wlr_log(WLR_ERROR, "FX Pass offscreen buffers not initialized. Skipping blur...");
 		return;
@@ -1128,15 +1133,16 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass *pass,
 	TRACY_BOTH_ZONES_START(renderer);
 	push_fx_debug(renderer);
 
-	const bool has_strength = fx_options->blur_strength < 1.0;
+	// The optimized blur has the strength and the effects of the scene
+	const bool own_blur = fx_options->blur_strength < 1.0 || own_effects;
 	struct fx_framebuffer *buffer = pass->fx_offscreen_buffers->optimized_blur_buffer;
 	TRACY_ZONE_TEXT_f("Use Optimized Blur: %d", fx_options->use_optimized_blur);
 	TRACY_ZONE_TEXT_f("Optimized Blur Successfully Used: %d",
 			buffer && fx_options->use_optimized_blur);
-	if (!fx_options->use_optimized_blur || has_strength) {
+	if (!fx_options->use_optimized_blur || own_blur) {
 		// Render the blur into its own buffer
 		struct fx_render_blur_pass_options blur_options = *fx_options;
-		if (fx_options->use_optimized_blur && has_strength) {
+		if (fx_options->use_optimized_blur && own_blur) {
 			// Re-blur the saved non-blurred version of the optimized blur.
 			// Isn't as efficient as just using the optimized blur buffer
 			blur_options.current_buffer = pass->fx_offscreen_buffers->optimized_no_blur_buffer;

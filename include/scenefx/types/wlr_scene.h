@@ -206,6 +206,9 @@ struct wlr_scene_blur {
 	/* Pixels whose alpha is at or below this value are not blurred. Only
 	 * used when a transparency mask source is set. Default is 0.0f. */
 	float ignore_alpha_threshold;
+
+	// Negative values inherit the scene defaults.
+	float noise, saturation;
 };
 
 /** A scene-graph node telling SceneFX to render the optimized blur */
@@ -718,6 +721,15 @@ void wlr_scene_blur_set_ignore_alpha_threshold(struct wlr_scene_blur *blur,
  * fade-out effect.
  */
 void wlr_scene_blur_set_strength(struct wlr_scene_blur *blur, float strength);
+
+/**
+ * Sets the noise and saturation of this blur alone. A negative value takes the
+ * scene's, which is the default.
+ *
+ * A blur of only the bottom layer is then blurred anew in each frame that
+ * draws it, instead of taken from the optimized blur.
+ */
+void wlr_scene_blur_set_effects(struct wlr_scene_blur *blur, float noise, float saturation);
 
 /**
  * Sets the region where to clip the blur.

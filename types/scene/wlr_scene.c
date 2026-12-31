@@ -1493,6 +1493,9 @@ void wlr_scene_buffer_set_buffer_with_options(struct wlr_scene_buffer *scene_buf
 		update = update || scene_buffer->buffer_width != buffer->width ||
 			scene_buffer->buffer_height != buffer->height;
 	}
+	// What is behind an opaque buffer is not visible
+	update = update || (buffer != NULL &&
+		scene_buffer->buffer_is_opaque != wlr_buffer_is_opaque(buffer));
 
 	// If this is a buffer change, check if it's a single pixel buffer.
 	// Cache that so we can still apply rendering optimisations even when

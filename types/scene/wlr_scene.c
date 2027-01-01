@@ -2069,12 +2069,48 @@ static float get_luminance_multiplier(const struct wlr_color_luminances *src_lum
 // narrower than a buffer drawn for that size, depending on where it stands.
 // Stretching it to fit blurs all of it, so sample as many pixels as the box
 // has: one is left out, or the edge is repeated.
-static void sample_whole_pixels(double *src, double *src_length, int length, int offset, float scale) {
+static bool sample_whole_pixels(double *src, double *src_length, int length, int offset, float scale) {
 	int box = scale_length(length, offset, scale);
-	if (box != *src_length && fabs(*src_length - length * scale) < 1) {
-		*src = round(*src);
-		*src_length = box;
+	if (box == *src_length || fabs(*src_length - length * scale) >= 1) {
+		return false;
 	}
+	*src = round(*src);
+	*src_length = box;
+	return true;
+}
+
+// Sets the part of a buffer to sample when it is drawn for a node of this
+// logical size and position.
+static void set_buffer_src_box(struct fx_render_texture_options *options,
+		const struct wlr_scene_buffer *scene_buffer, int width, int height,
+		int x, int y, float scale) {
+	const struct wlr_texture *texture = options->base.texture;
+	struct wlr_fbox src_box = scene_buffer->src_box;
+	options->base.src_box = src_box;
+	if (texture == NULL || floorf(scale) == scale) {
+		return;
+	}
+
+	if (wlr_fbox_empty(&src_box)) {
+		src_box = (struct wlr_fbox){ .width = texture->width, .height = texture->height };
+	}
+	const struct wlr_fbox crop = src_box;
+	bool turned = scene_buffer->transform & WL_OUTPUT_TRANSFORM_90;
+	bool changed = sample_whole_pixels(turned ? &src_box.y : &src_box.x,
+		turned ? &src_box.height : &src_box.width, width, x, scale);
+	changed |= sample_whole_pixels(turned ? &src_box.x : &src_box.y,
+		turned ? &src_box.width : &src_box.height, height, y, scale);
+	if (!changed) {
+		return;
+	}
+
+	options->base.src_box = src_box;
+	// Every pixel that the crop touches, so that the one added is a repeated
+	// edge and not what the client cropped away
+	options->edge_box.x = floor(crop.x);
+	options->edge_box.y = floor(crop.y);
+	options->edge_box.width = ceil(crop.x + crop.width) - options->edge_box.x;
+	options->edge_box.height = ceil(crop.y + crop.height) - options->edge_box.y;
 }
 
 static void scene_entry_render(struct render_list_entry *entry, const struct render_data *data) {
@@ -2215,24 +2251,9 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			WLR_COLOR_TRANSFER_FUNCTION_SRGB, &srgb_lum);
 		float luminance_multiplier = get_luminance_multiplier(&src_lum, &srgb_lum);
 
-		struct wlr_fbox src_box = scene_buffer->src_box;
-		if (floorf(data->scale) != data->scale) {
-			int width, height;
-			scene_node_get_size(node, &width, &height);
-			if (wlr_fbox_empty(&src_box)) {
-				src_box = (struct wlr_fbox){ .width = texture->width, .height = texture->height };
-			}
-			bool turned = scene_buffer->transform & WL_OUTPUT_TRANSFORM_90;
-			sample_whole_pixels(turned ? &src_box.y : &src_box.x,
-				turned ? &src_box.height : &src_box.width, width, x, data->scale);
-			sample_whole_pixels(turned ? &src_box.x : &src_box.y,
-				turned ? &src_box.width : &src_box.height, height, y, data->scale);
-		}
-
 		struct fx_render_texture_options tex_options = {
 			.base = (struct wlr_render_texture_options){
 				.texture = texture,
-				.src_box = src_box,
 				.dst_box = dst_box,
 				.transform = transform,
 				.clip = &render_region, // Render with the smaller region, clipping CSD
@@ -2253,6 +2274,11 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			.corners = fx_corner_radii_scale(buffer_corners, data->scale),
 			.clipped_region = {0},
 		};
+
+		int buffer_width, buffer_height;
+		scene_node_get_size(node, &buffer_width, &buffer_height);
+		set_buffer_src_box(&tex_options, scene_buffer, buffer_width, buffer_height,
+			x, y, data->scale);
 
 		// TODO: Use the base wlr_render_pass_add_texture as a fast-path in the future
 		fx_render_pass_add_texture(fx_pass, &tex_options);
@@ -2343,12 +2369,10 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 
 		enum wl_output_transform mask_transform = WL_OUTPUT_TRANSFORM_NORMAL;
 
-		struct wlr_fbox mask_src_box = {0};
 		if (mask != NULL) {
 			tex = scene_buffer_get_texture(mask, data->output->output->renderer);
 			mask_transform = wlr_output_transform_invert(mask->transform);
 			mask_transform = wlr_output_transform_compose(mask_transform, data->transform);
-			mask_src_box = mask->src_box;
 		}
 
 		struct fx_corner_radii blur_corners = blur->corners;
@@ -2358,7 +2382,6 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			.tex_options = {
 				.base = (struct wlr_render_texture_options) {
 					.texture = tex,
-					.src_box = mask_src_box,
 					.dst_box = dst_box,
 					.transform = mask_transform,
 					.clip = &render_region,
@@ -2376,6 +2399,11 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			.ignore_alpha_threshold = blur->ignore_alpha_threshold,
 			.blur_strength = blur->strength,
 		};
+		if (mask != NULL) {
+			// As the mask's own node, so that the two line up
+			set_buffer_src_box(&blur_options.tex_options, mask, blur->width, blur->height,
+				x, y, data->scale);
+		}
 		fx_render_pass_add_blur(fx_pass, &blur_options);
 		break;
 	}

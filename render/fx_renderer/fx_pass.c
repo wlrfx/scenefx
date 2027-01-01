@@ -478,6 +478,18 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass *pass,
 	glUniform1i(shader->tex, 0);
 	glUniform1f(shader->alpha, alpha);
 
+	const struct wlr_fbox *edge_box = &fx_options->edge_box;
+	if (wlr_fbox_empty(edge_box)) {
+		glUniform4f(shader->edge, 0, 0, 1, 1);
+	} else {
+		// Stop at the middle of the outermost pixels, to blend in none beyond
+		glUniform4f(shader->edge,
+			(edge_box->x + 0.5) / options->texture->width,
+			(edge_box->y + 0.5) / options->texture->height,
+			(edge_box->x + edge_box->width - 0.5) / options->texture->width,
+			(edge_box->y + edge_box->height - 0.5) / options->texture->height);
+	}
+
 	glUniform1f(shader->discard_transparent, fx_options->discard_transparent);
 	glUniform1f(shader->ignore_alpha_threshold,
 		fx_options->ignore_alpha_threshold);
@@ -1178,6 +1190,7 @@ void fx_render_pass_add_blur(struct fx_gles_render_pass *pass,
 		.width = buffer->buffer->width,
 		.height = buffer->buffer->height,
 	};
+	tex_options->edge_box = (struct wlr_fbox){0}; // that of the mask
 	tex_options->base.texture = &blur_texture->wlr_texture;
 	// since we're capturing from the fbo, transform will always be normal
 	tex_options->base.transform = WL_OUTPUT_TRANSFORM_NORMAL;

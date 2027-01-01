@@ -2694,6 +2694,11 @@ static void highlight_region_destroy(struct highlight_region *damage) {
 	free(damage);
 }
 
+enum wlr_scene_scanout_status wlr_scene_output_get_scanout_status(
+		struct wlr_scene_output *scene_output) {
+	return scene_output->scanout_status;
+}
+
 void wlr_scene_output_destroy(struct wlr_scene_output *scene_output) {
 	if (scene_output == NULL) {
 		return;
@@ -2937,15 +2942,17 @@ enum scene_direct_scanout_result {
 
 static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 		struct render_list_entry *entry, struct wlr_output_state *state,
-		const struct render_data *data) {
+		const struct render_data *data, enum wlr_scene_scanout_status *status) {
 	struct wlr_scene_output *scene_output = data->output;
 	struct wlr_scene_node *node = entry->node;
 
 	if (!scene_output->scene->direct_scanout) {
+		*status = WLR_SCENE_SCANOUT_DISABLED;
 		return SCANOUT_INELIGIBLE;
 	}
 
 	if (node->type != WLR_SCENE_NODE_BUFFER) {
+		*status = WLR_SCENE_SCANOUT_NO_CANDIDATE;
 		return SCANOUT_INELIGIBLE;
 	}
 
@@ -2953,15 +2960,18 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 			WLR_OUTPUT_STATE_ENABLED |
 			WLR_OUTPUT_STATE_RENDER_FORMAT)) {
 		// Legacy DRM will explode if we try to modeset with a direct scanout buffer
+		*status = WLR_SCENE_SCANOUT_MODESET;
 		return SCANOUT_INELIGIBLE;
 	}
 
 	if (!wlr_output_is_direct_scanout_allowed(scene_output->output)) {
+		*status = WLR_SCENE_SCANOUT_RENDER_LOCKED;
 		return SCANOUT_INELIGIBLE;
 	}
 
 	struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
 	if (buffer->buffer == NULL) {
+		*status = WLR_SCENE_SCANOUT_NO_CANDIDATE;
 		return SCANOUT_INELIGIBLE;
 	}
 
@@ -2975,11 +2985,13 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 	};
 
 	if (buffer->transform != data->transform) {
+		*status = WLR_SCENE_SCANOUT_TRANSFORM;
 		return SCANOUT_INELIGIBLE;
 	}
 
 	const struct wlr_output_image_description *img_desc = output_pending_image_description(scene_output->output, state);
 	if (!color_management_is_scanout_allowed(img_desc, buffer)) {
+		*status = WLR_SCENE_SCANOUT_COLOR;
 		return SCANOUT_INELIGIBLE;
 	}
 
@@ -2989,6 +3001,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 			buffer->color_range == WLR_COLOR_RANGE_FULL;
 
 	if (!(is_color_repr_none || is_color_repr_identity_full)) {
+		*status = WLR_SCENE_SCANOUT_COLOR;
 		return SCANOUT_INELIGIBLE;
 	}
 
@@ -3008,6 +3021,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 	struct wlr_output_state pending;
 	wlr_output_state_init(&pending);
 	if (!wlr_output_state_copy(&pending, state)) {
+		*status = WLR_SCENE_SCANOUT_REJECTED;
 		return SCANOUT_CANDIDATE;
 	}
 
@@ -3041,6 +3055,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 
 	if (!wlr_output_test_state(scene_output->output, &pending)) {
 		wlr_output_state_finish(&pending);
+		*status = WLR_SCENE_SCANOUT_REJECTED;
 		return SCANOUT_CANDIDATE;
 	}
 
@@ -3054,6 +3069,7 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 		.release_point = data->output->out_point,
 	};
 	wl_signal_emit_mutable(&buffer->events.output_sample, &sample_event);
+	*status = WLR_SCENE_SCANOUT_ACTIVE;
 	return SCANOUT_SUCCESS;
 }
 
@@ -3400,10 +3416,20 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 	// - There are no color transforms that need to be applied
 	// - Damage highlight debugging is not enabled
 	enum scene_direct_scanout_result scanout_result = SCANOUT_INELIGIBLE;
+	enum wlr_scene_scanout_status scanout_status = WLR_SCENE_SCANOUT_COLOR;
+	if (list_len == 0) {
+		scanout_status = WLR_SCENE_SCANOUT_NO_CANDIDATE;
+	} else if (list_len > 1) {
+		scanout_status = WLR_SCENE_SCANOUT_COMPOSITED;
+	} else if (debug_damage == WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT) {
+		scanout_status = WLR_SCENE_SCANOUT_DAMAGE_HIGHLIGHT;
+	}
 	if (options->color_transform == NULL && !render_gamma_lut && list_len == 1
 			&& debug_damage != WLR_SCENE_DEBUG_DAMAGE_HIGHLIGHT) {
-		scanout_result = scene_entry_try_direct_scanout(&list_data[0], state, &render_data);
+		scanout_result = scene_entry_try_direct_scanout(&list_data[0], state, &render_data,
+			&scanout_status);
 	}
+	scene_output->scanout_status = scanout_status;
 
 	if (scanout_result == SCANOUT_INELIGIBLE) {
 		if (scene_output->dmabuf_feedback_debounce > 0) {

@@ -18,6 +18,7 @@
 #include <wlr/util/transform.h>
 
 #include "render/color.h"
+#include "render/pass.h"
 #include "render/tracy.h"
 #include "scenefx/render/fx_renderer/fx_offscreen_buffers.h"
 #include "scenefx/render/pass.h"
@@ -1093,6 +1094,10 @@ void wlr_scene_rect_set_clipped_region(struct wlr_scene_rect *rect,
 	scene_node_update(&rect->node, NULL);
 }
 
+static bool scene_blur_has_own_effects(const struct wlr_scene_blur *blur) {
+	return blur->noise >= 0 || blur->saturation >= 0;
+}
+
 struct wlr_scene_shadow *wlr_scene_shadow_create(struct wlr_scene_tree *parent,
 		int width, int height, int corner_radius, float blur_sigma,
 		const float color [static 4]) {
@@ -1188,6 +1193,8 @@ struct wlr_scene_blur *wlr_scene_blur_create(struct wlr_scene_tree *parent,
 	blur->alpha = 1.0f;
 	blur->strength = 1.0f;
 	blur->ignore_alpha_threshold = 0.0f;
+	blur->noise = -1.0f;
+	blur->saturation = -1.0f;
 	blur->clipped_region = (struct clipped_region){0};
 	blur->corners = corner_radii_all(0);
 	blur->should_only_blur_bottom_layer = false;
@@ -1296,6 +1303,16 @@ void wlr_scene_blur_set_strength(struct wlr_scene_blur *blur, float strength) {
 	}
 
 	blur->strength = strength;
+	scene_node_update(&blur->node, NULL);
+}
+
+void wlr_scene_blur_set_effects(struct wlr_scene_blur *blur, float noise, float saturation) {
+	if (blur->noise == noise && blur->saturation == saturation) {
+		return;
+	}
+
+	blur->noise = noise;
+	blur->saturation = saturation;
 	scene_node_update(&blur->node, NULL);
 }
 
@@ -1493,6 +1510,9 @@ void wlr_scene_buffer_set_buffer_with_options(struct wlr_scene_buffer *scene_buf
 		update = update || scene_buffer->buffer_width != buffer->width ||
 			scene_buffer->buffer_height != buffer->height;
 	}
+	// What is behind an opaque buffer is not visible
+	update = update || (buffer != NULL &&
+		scene_buffer->buffer_is_opaque != wlr_buffer_is_opaque(buffer));
 
 	// If this is a buffer change, check if it's a single pixel buffer.
 	// Cache that so we can still apply rendering optimisations even when
@@ -2375,6 +2395,14 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			mask_transform = wlr_output_transform_compose(mask_transform, data->transform);
 		}
 
+		struct blur_data blur_data = scene->blur_data;
+		if (blur->noise >= 0) {
+			blur_data.noise = blur->noise;
+		}
+		if (blur->saturation >= 0) {
+			blur_data.saturation = blur->saturation;
+		}
+
 		struct fx_corner_radii blur_corners = blur->corners;
 		fx_corner_radii_transform(node_transform, &blur_corners);
 
@@ -2394,7 +2422,7 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 				.discard_transparent = false,
 			},
 			.use_optimized_blur = blur->should_only_blur_bottom_layer,
-			.blur_data = &scene->blur_data,
+			.blur_data = &blur_data,
 			.ignore_transparent = mask != NULL,
 			.ignore_alpha_threshold = blur->ignore_alpha_threshold,
 			.blur_strength = blur->strength,
@@ -2404,7 +2432,8 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			set_buffer_src_box(&blur_options.tex_options, mask, blur->width, blur->height,
 				x, y, data->scale);
 		}
-		fx_render_pass_add_blur(fx_pass, &blur_options);
+		fx_render_pass_add_blur_with_effects(fx_pass, &blur_options,
+			scene_blur_has_own_effects(blur));
 		break;
 	}
 
@@ -3041,7 +3070,8 @@ static bool should_blur_node_extend_damage(struct wlr_scene_node *node,
 		struct wlr_scene_blur *blur_node = wlr_scene_blur_from_node(node);
 		// No artifact prevention needed when the whole blur is already
 		// rendered
-		if (blur_node->should_only_blur_bottom_layer && blur_node->strength == 1.0) {
+		if (blur_node->should_only_blur_bottom_layer && blur_node->strength == 1.0 &&
+				!scene_blur_has_own_effects(blur_node)) {
 			fx_pass->has_blur = true;
 			return false;
 		}

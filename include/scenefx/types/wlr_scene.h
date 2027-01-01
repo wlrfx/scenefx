@@ -296,6 +296,30 @@ struct wlr_scene_buffer {
 	struct linked_node blur;
 };
 
+/** Whether an output is scanned out directly, or why it is not */
+enum wlr_scene_scanout_status {
+	/** Nothing is visible, or the only visible node has no buffer to scan out */
+	WLR_SCENE_SCANOUT_NO_CANDIDATE,
+	/** The output is scanned out directly */
+	WLR_SCENE_SCANOUT_ACTIVE,
+	/** Direct scanout is turned off for the scene */
+	WLR_SCENE_SCANOUT_DISABLED,
+	/** More than one node is visible */
+	WLR_SCENE_SCANOUT_COMPOSITED,
+	/** The state changes the mode, the render format or whether the output is on */
+	WLR_SCENE_SCANOUT_MODESET,
+	/** The output needs rendering, e.g. for a capture or a software cursor */
+	WLR_SCENE_SCANOUT_RENDER_LOCKED,
+	/** Damage highlighting is on */
+	WLR_SCENE_SCANOUT_DAMAGE_HIGHLIGHT,
+	/** The transforms of the buffer and the output differ */
+	WLR_SCENE_SCANOUT_TRANSFORM,
+	/** The colors of the buffer need a conversion */
+	WLR_SCENE_SCANOUT_COLOR,
+	/** The backend did not accept the buffer */
+	WLR_SCENE_SCANOUT_REJECTED,
+};
+
 /** A viewport for an output in the scene-graph */
 struct wlr_scene_output {
 	struct wlr_output *output;
@@ -324,6 +348,7 @@ struct wlr_scene_output {
 		 */
 		uint8_t dmabuf_feedback_debounce;
 		bool prev_scanout;
+		enum wlr_scene_scanout_status scanout_status;
 
 		bool gamma_lut_changed;
 		struct wlr_gamma_control_v1 *gamma_lut;
@@ -895,12 +920,11 @@ struct wlr_scene_output *wlr_scene_output_create(struct wlr_scene *scene,
  */
 void wlr_scene_output_destroy(struct wlr_scene_output *scene_output);
 /**
- * Why the last state built for the output was scanned out directly or not:
- * "active", "disabled", "no_candidate", "composited" (more than one node is
- * visible), "modeset", "render_locked" (a capture or a software cursor),
- * "damage_highlight", "transform", "color" or "rejected" (by the backend).
+ * Get whether the last state built for the output was scanned out directly, and
+ * if it was not, why.
  */
-const char *wlr_scene_output_get_scanout_reason(struct wlr_scene_output *scene_output);
+enum wlr_scene_scanout_status wlr_scene_output_get_scanout_status(
+	struct wlr_scene_output *scene_output);
 
 /**
  * Set the output's position in the scene-graph.

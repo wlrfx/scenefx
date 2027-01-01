@@ -322,7 +322,10 @@ static struct wlr_texture *fx_texture_from_pixels(
 	texture->drm_format = fmt->drm_format;
 
 	GLint internal_format = fmt->gl_internalformat;
-	if (!internal_format) {
+	// GLES 3 needs a sized internal format for 10-bit data. GLES 2 takes only
+	// the unsized one, unless it has further extensions.
+	if (!internal_format ||
+			(internal_format == GL_RGB10_A2_EXT && !renderer->is_gles3)) {
 		internal_format = fmt->gl_format;
 	}
 

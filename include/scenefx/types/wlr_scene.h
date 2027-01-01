@@ -182,15 +182,11 @@ struct wlr_scene_rect {
 struct wlr_scene_shadow {
 	struct wlr_scene_node node;
 	int width, height;
-	int corner_radius;
+	struct fx_corner_radii corners;
 	float color[4];
 	float blur_sigma;
 
 	struct clipped_region clipped_region;
-
-	// What is drawn. At the end, so that programs built against SceneFX
-	// without it still find the rest.
-	struct fx_corner_radii corners;
 };
 
 struct wlr_scene_blur {
@@ -622,12 +618,12 @@ struct wlr_scene_shadow *wlr_scene_shadow_create(struct wlr_scene_tree *parent,
 void wlr_scene_shadow_set_size(struct wlr_scene_shadow *shadow, int width, int height);
 
 /**
- * Change the corner radius of an existing shadow node.
+ * Change the corner radius of all corners of an existing shadow node.
  */
 void wlr_scene_shadow_set_corner_radius(struct wlr_scene_shadow *shadow, int corner_radius);
 
 /**
- * Change the radius of each corner of an existing shadow node.
+ * Change the rounded corners of an existing shadow node.
  */
 void wlr_scene_shadow_set_corner_radii(struct wlr_scene_shadow *shadow, struct fx_corner_radii corners);
 

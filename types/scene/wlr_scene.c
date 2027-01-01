@@ -18,7 +18,6 @@
 #include <wlr/util/transform.h>
 
 #include "render/color.h"
-#include "render/pass.h"
 #include "render/tracy.h"
 #include "scenefx/render/fx_renderer/fx_offscreen_buffers.h"
 #include "scenefx/render/pass.h"
@@ -1106,7 +1105,6 @@ struct wlr_scene_shadow *wlr_scene_shadow_create(struct wlr_scene_tree *parent,
 
 	scene_shadow->width = width;
 	scene_shadow->height = height;
-	scene_shadow->corner_radius = corner_radius;
 	scene_shadow->corners = corner_radii_all(corner_radius);
 	scene_shadow->blur_sigma = blur_sigma;
 	memcpy(scene_shadow->color, color, sizeof(scene_shadow->color));
@@ -1136,7 +1134,6 @@ void wlr_scene_shadow_set_corner_radii(struct wlr_scene_shadow *shadow, struct f
 		return;
 	}
 
-	shadow->corner_radius = corners.top_left;
 	shadow->corners = corners;
 	scene_node_update(&shadow->node, NULL);
 }
@@ -2277,6 +2274,7 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 				.corners = fx_corner_radii_scale(shadow_clipped_corners, data->scale),
 			},
 			.blur_sigma = scene_shadow->blur_sigma,
+			.corners = fx_corner_radii_scale(shadow_corners, data->scale),
 			.color = {
 				.r = scene_shadow->color[0],
 				.g = scene_shadow->color[1],
@@ -2285,8 +2283,7 @@ static void scene_entry_render(struct render_list_entry *entry, const struct ren
 			},
 			.clip = &render_region,
 		};
-		fx_render_pass_add_shadow_corners(fx_pass, &shadow_options,
-			fx_corner_radii_scale(shadow_corners, data->scale));
+		fx_render_pass_add_box_shadow(fx_pass, &shadow_options);
 		break;
 	case WLR_SCENE_NODE_OPTIMIZED_BLUR:;
 		struct wlr_scene_optimized_blur *scene_blur = wlr_scene_optimized_blur_from_node(node);

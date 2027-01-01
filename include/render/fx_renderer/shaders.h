@@ -101,6 +101,7 @@ struct tex_shader {
 	GLint alpha;
 	GLint pos_attrib;
 
+	GLint edge;
 	GLint discard_transparent;
 	GLint ignore_alpha_threshold;
 

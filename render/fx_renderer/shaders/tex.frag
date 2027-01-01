@@ -28,6 +28,7 @@ uniform sampler2D tex;
 #endif
 
 uniform float alpha;
+uniform vec4 edge; // the first and the last position to sample
 
 #if EFFECTS
 uniform vec2 size;
@@ -49,10 +50,11 @@ uniform bool discard_transparent;
 uniform float ignore_alpha_threshold;
 
 vec4 sample_texture() {
+	vec2 texcoord = clamp(v_texcoord, edge.xy, edge.zw);
 #if SOURCE == SOURCE_TEXTURE_RGBA || SOURCE == SOURCE_TEXTURE_EXTERNAL
-	return texture2D(tex, v_texcoord);
+	return texture2D(tex, texcoord);
 #elif SOURCE == SOURCE_TEXTURE_RGBX
-	return vec4(texture2D(tex, v_texcoord).rgb, 1.0);
+	return vec4(texture2D(tex, texcoord).rgb, 1.0);
 #endif
 }
 

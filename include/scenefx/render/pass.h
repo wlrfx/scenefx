@@ -39,6 +39,10 @@ struct fx_render_texture_options {
 	/* Pixels whose alpha is at or below this value are discarded when
 	 * discard_transparent is set, and are ignored otherwise. */
 	float ignore_alpha_threshold;
+
+	/* Where the src_box reaches outside of this box, the edge of the box is
+	 * repeated. In pixels of the texture, ignored if empty. */
+	struct wlr_fbox edge_box;
 };
 
 struct fx_render_rect_options {

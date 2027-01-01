@@ -450,6 +450,12 @@ struct wlr_renderer *fx_renderer_create_egl(struct wlr_egl *egl) {
 	renderer->exts_str = exts_str;
 	renderer->drm_fd = -1;
 
+	int gles_major = 0;
+	const char *version = (const char *)glGetString(GL_VERSION);
+	if (version != NULL && sscanf(version, "OpenGL ES %d", &gles_major) == 1) {
+		renderer->is_gles3 = gles_major >= 3;
+	}
+
 	wlr_log(WLR_INFO, "Creating scenefx FX renderer");
 	wlr_log(WLR_INFO, "Using %s", glGetString(GL_VERSION));
 	wlr_log(WLR_INFO, "GL vendor: %s", glGetString(GL_VENDOR));

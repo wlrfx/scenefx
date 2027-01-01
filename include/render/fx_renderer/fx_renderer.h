@@ -157,6 +157,9 @@ struct fx_renderer {
 
 	struct wlr_drm_format_set shm_texture_formats;
 
+	// We ask for a GLES 2 context, but the driver may return a later version
+	bool is_gles3;
+
 	const char *exts_str;
 	struct {
 		bool EXT_read_format_bgra;

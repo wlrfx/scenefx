@@ -67,7 +67,7 @@ struct fx_render_box_shadow_options {
 	const pixman_region32_t *clip;
 
 	float blur_sigma;
-	int corner_radius;
+	struct fx_corner_fradii corners;
 	struct wlr_render_color color;
 };
 

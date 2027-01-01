@@ -128,7 +128,7 @@ struct box_shadow_shader {
 	GLint position;
 	GLint size;
 	GLint blur_sigma;
-	GLint corner_radius;
+	struct shader_corner_radii radius;
 
 	GLint clip_position;
 	GLint clip_size;

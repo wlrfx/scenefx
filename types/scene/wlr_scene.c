@@ -44,14 +44,14 @@
 bool wlr_scene_rect_fill_is_opaque(struct wlr_scene_rect_fill const* const fill) {
 	switch(fill->type) {
 	case FILL_SOLID_COLOR: {
-		return fill->solid_color[3] == 1.0;	
+		return fill->solid_color[3] == 1.0;
 	} break;
 
 	case FILL_GRADIENT: {
 		struct fx_gradient const* const gradient = &fill->gradient;
 		for(int32_t i = 0; i < gradient->colors_size; i += 1) {
 			if(gradient->colors[4 * i + 3] != 1.0) {
-				return false;	
+				return false;
 			}
 		}
 		return true;
@@ -64,14 +64,14 @@ bool wlr_scene_rect_fill_is_opaque(struct wlr_scene_rect_fill const* const fill)
 bool wlr_scene_rect_fill_is_invisible(struct wlr_scene_rect_fill const* fill) {
 	switch(fill->type) {
 	case FILL_SOLID_COLOR: {
-		return fill->solid_color[3] == 0.0;	
+		return fill->solid_color[3] == 0.0;
 	} break;
 
 	case FILL_GRADIENT: {
 		struct fx_gradient const* const gradient = &fill->gradient;
 		for(int32_t i = 0; i < gradient->colors_size; i += 1) {
 			if(gradient->colors[4 * i + 3] != 0.0) {
-				return false;	
+				return false;
 			}
 		}
 		return true;
@@ -85,17 +85,17 @@ bool wlr_scene_rect_fill_is_black(struct wlr_scene_rect_fill const* fill) {
 	switch(fill->type) {
 	case FILL_SOLID_COLOR: {
 		float const* const color = fill->solid_color;
-		return color[0] == 0.0 && color[1] == 0.0 && color[2] == 0.0;	
+		return color[0] == 0.0 && color[1] == 0.0 && color[2] == 0.0;
 	} break;
 
 	case FILL_GRADIENT: {
 		struct fx_gradient const* const gradient = &fill->gradient;
 		for(int32_t i = 0; i < gradient->colors_size; i += 1) {
 			float const* const color = gradient->colors + (4 * i);
-            bool const black = color[0] == 0.0 && color[1] == 0.0 && 
+            bool const black = color[0] == 0.0 && color[1] == 0.0 &&
 				               color[2] == 0.0;
 			if(!black) {
-				return false;	
+				return false;
 			}
 		}
 		return true;
@@ -456,9 +456,33 @@ static void scene_node_opaque_region(struct wlr_scene_node *node, int x, int y,
 	pixman_region32_init_rect(opaque, x, y, width, height);
 }
 
+static bool is_scene_node_active_blur(struct wlr_scene_node *node) {
+	return node->type == WLR_SCENE_NODE_BLUR && !wlr_scene_blur_from_node(node)->should_only_blur_bottom_layer;
+}
+
+static int scene_blur_pixels_outside(struct wlr_scene *scene) {
+	if (!is_scene_blur_enabled(&scene->blur_data)) {
+		return 0;
+	}
+
+	float min_scale = 0;
+	struct wlr_scene_output *scene_output;
+	wl_list_for_each(scene_output, &scene->outputs, link) {
+		if (min_scale == 0 || scene_output->output->scale < min_scale) {
+			min_scale = scene_output->output->scale;
+		}
+	}
+	int size = blur_data_calc_size(&scene->blur_data);
+	if (min_scale > 0) {
+		size = (int)(size/min_scale + 0.5f);
+	}
+	return size;
+}
+
 struct scene_update_data {
 	pixman_region32_t *visible;
 	const pixman_region32_t *update_region;
+	int pixels_outside;
 	struct wlr_box update_box;
 	struct wl_list *outputs;
 	bool calculate_visibility;
@@ -777,6 +801,18 @@ static bool scene_node_update_iterator(struct wlr_scene_node *node,
 		pixman_region32_fini(&opaque);
 	}
 
+	// Everything within the pixels_outside range (nonzero only for a blurred
+	// node) has to remain visible; otherwise a stale buffer is sampled for the
+	// blur.
+	if (data->pixels_outside > 0 && is_scene_node_active_blur(node)) {
+		pixman_region32_t sampled;
+		pixman_region32_init(&sampled);
+		wlr_region_expand(&sampled, &node->visible, data->pixels_outside);
+		pixman_region32_intersect(&sampled, &sampled, data->update_region);
+		pixman_region32_union(data->visible, data->visible, &sampled);
+		pixman_region32_fini(&sampled);
+	}
+
 	update_node_update_outputs(node, data->outputs, NULL, NULL);
 #if WLR_HAS_XWAYLAND
 	if (data->restack_xwayland_surfaces) {
@@ -826,15 +862,23 @@ static void scene_node_bounds(struct wlr_scene_node *node,
 }
 
 static void scene_update_region(struct wlr_scene *scene,
-		const pixman_region32_t *update_region) {
+		const pixman_region32_t *_update_region) {
+	// Get the number of pixels outside the scene that are needed to correctly
+	// blur what's inside (if blur is enabled).
+	int pixels_outside = scene_blur_pixels_outside(scene);
+	pixman_region32_t update_region;
+	pixman_region32_init(&update_region);
+	wlr_region_expand(&update_region, _update_region, pixels_outside);
+
 	pixman_region32_t visible;
 	pixman_region32_init(&visible);
-	pixman_region32_copy(&visible, update_region);
+	pixman_region32_copy(&visible, &update_region);
 
-	struct pixman_box32 *region_box = pixman_region32_extents(update_region);
+	struct pixman_box32 *region_box = pixman_region32_extents(&update_region);
 	struct scene_update_data data = {
 		.visible = &visible,
-		.update_region = update_region,
+		.update_region = &update_region,
+		.pixels_outside = pixels_outside,
 		.update_box = {
 			.x = region_box->x1,
 			.y = region_box->y1,
@@ -850,6 +894,7 @@ static void scene_update_region(struct wlr_scene *scene,
 	scene_nodes_in_box(&scene->tree.node, &data.update_box, scene_node_update_iterator, &data);
 
 	pixman_region32_fini(&visible);
+	pixman_region32_fini(&update_region);
 }
 
 static void scene_node_cleanup_when_disabled(struct wlr_scene_node *node,
@@ -975,7 +1020,7 @@ void wlr_scene_rect_set_size(struct wlr_scene_rect *rect, int width, int height)
 void wlr_scene_rect_set_color(struct wlr_scene_rect *rect, const float color[static 4]) {
 	bool const fill_type_unchanged = rect->fill.type == FILL_SOLID_COLOR;
 	if (fill_type_unchanged) {
-		bool const color_unchanged = 
+		bool const color_unchanged =
 			memcmp(rect->fill.solid_color, color, sizeof(rect->fill.solid_color)) == 0;
 		if(color_unchanged) {
 			return;
@@ -990,7 +1035,7 @@ void wlr_scene_rect_set_color(struct wlr_scene_rect *rect, const float color[sta
 void wlr_scene_rect_set_gradient(struct wlr_scene_rect *rect, const struct fx_gradient gradient) {
 	bool const fill_type_unchanged = rect->fill.type == FILL_GRADIENT;
 	if (fill_type_unchanged) {
-		bool const gradient_unchanged = 
+		bool const gradient_unchanged =
 			fx_gradient_compare_equal(&rect->fill.gradient, &gradient);
 		if(gradient_unchanged) {
 			return;
@@ -3626,8 +3671,26 @@ bool wlr_scene_output_build_state(struct wlr_scene_output *scene_output,
 	// scene nodes above. Those scene nodes will just render atop having us
 	// never see the background.
 	if (scene_output->scene->calculate_visibility) {
-		for (int i = list_len - 1; i >= 0; i--) {
+		// Top-down culling (i=0..list_len) such that an active blur can
+		// re-enable what an opaque node above it culled for pixels *outside* te
+		// blur's region (blur_size).
+		const int blur_size = is_scene_blur_enabled(&scene_output->scene->blur_data)
+			? blur_data_calc_size(&scene_output->scene->blur_data) : 0;
+		for (int i = 0; i < list_len; i++) {
 			struct render_list_entry *entry = &list_data[i];
+
+			if (blur_size > 0 && is_scene_node_active_blur(entry->node)) {
+				pixman_region32_t sampled;
+				pixman_region32_init(&sampled);
+				pixman_region32_copy(&sampled, &entry->node->visible);
+				pixman_region32_translate(&sampled, -scene_output->x, -scene_output->y);
+				logical_to_buffer_coords(&sampled, &render_data, true);
+				wlr_region_expand(&sampled, &sampled, blur_size);
+				pixman_region32_intersect(&sampled, &sampled, &render_data.damage);
+				pixman_region32_union(&background, &background, &sampled);
+				pixman_region32_fini(&sampled);
+				continue;
+			}
 
 			// We must only cull opaque regions that are visible by the node.
 			// The node's visibility will have the knowledge of a black rect
